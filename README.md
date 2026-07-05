@@ -338,7 +338,7 @@ Contact support for higher limits.
 
 ## License
 
-MIT - VexProtocol © 2024
+MIT - VexProtocol © 2026
 
 ## Contributing
 
