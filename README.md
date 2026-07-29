@@ -1,359 +1,228 @@
-# VexProtocol Agent API
+# Vex Protocol — Agent API
 
-Real-time cryptocurrency market data and DeFi analytics API designed for AI agents. Integrate with any LLM-powered agent framework using MCP (Model Context Protocol) or direct REST API calls.
+Pay-per-call cryptocurrency and DeFi data for AI agents. USDC on Base via the x402 protocol. No API keys, no accounts, no signup — payment is authentication.
+
+**Base URL:** `https://vexprotocol.up.railway.app`
 
 ## Overview
 
-VexProtocol provides AI agents with instant access to:
+Vex Protocol gives AI agents on-demand access to:
 
-- **Crypto Market Data**: Current prices, market cap, 24h changes, trending coins
-- **DeFi Analytics**: Total Value Locked (TVL), yields, protocol information
-- **Market Intelligence**: Fear & Greed Index, technical analysis, market summaries
-- **Gas Data**: Real-time gas prices for major blockchains
-- **Payment Integration**: x402 protocol for seamless agent-to-API payments
+- **Crypto market data** — live prices, market cap, 24h change, trending coins
+- **DeFi analytics** — Total Value Locked (TVL), yields, stablecoin data, protocol details
+- **Market intelligence** — Fear & Greed Index, AI-generated market analysis
+- **Gas data** — current gas prices across major chains
+- **x402 payments** — agents pay per call in USDC on Base, settled instantly, no accounts
 
 ## Quick Start
 
-### Option 1: Using MCP (Recommended for Claude & other MCP-compatible agents)
+No install required — call the API directly over HTTP.
 
 ```bash
-# Install MCP Server
-npm install @vexprotocol/mcp-server
+# Free — check the API is up
+curl https://vexprotocol.up.railway.app/api/v1/health
 
-# Configure in your agent framework (Claude, etc.)
-# Add to your MCP configuration:
+# Free — see every endpoint and its price
+curl https://vexprotocol.up.railway.app/api/v1/catalog
+
+# Paid — without payment, returns 402 + a PAYMENT-REQUIRED header
+curl -i https://vexprotocol.up.railway.app/api/v1/price/bitcoin
+
+# Paid — with a valid x402 payment signature, returns data
+curl https://vexprotocol.up.railway.app/api/v1/price/bitcoin \
+  -H "PAYMENT-SIGNATURE: <signature from your x402 client>"
+```
+
+Most agent frameworks don't hand-roll the payment step — you point an x402-compatible client (e.g. `x402-fetch`, or a Coinbase x402 SDK) at the base URL and it handles the 402 → pay → retry cycle automatically.
+
+**MCP support:** in progress. Today, wrap the REST endpoints below as tools in your framework of choice — they're plain JSON over HTTP and follow the same 402 pattern MCP tool-calling already expects.
+
+## How Payment Works
+
+```
+1. Agent calls a paid endpoint with no payment header
+2. API responds: HTTP 402, with a base64-encoded PAYMENT-REQUIRED header
+3. Header decodes to a JSON challenge: price, network (Base mainnet), USDC
+   contract address, destination wallet, and a payment window
+4. Agent's x402 client signs and settles the USDC payment via the
+   x402.org facilitator (free, Coinbase-hosted)
+5. Agent retries the same request with a PAYMENT-SIGNATURE header
+6. API returns the requested data
+```
+
+No database, no invoicing, no user accounts. Every call settles independently.
+
+## Endpoints
+
+### Free
+
+| Method | Path | Description |
+|---|---|---|
+| GET | `/api/v1/health` | Health check |
+| GET | `/api/v1/catalog` | All endpoints with current prices |
+| GET | `/openapi.json` | Full OpenAPI 3.1 spec |
+| GET | `/.well-known/x402` | x402 discovery endpoint (used by x402scan and similar crawlers) |
+| GET | `/llms.txt` | Plain-text endpoint summary for LLM agents |
+
+### Paid — Crypto Data
+
+| Method | Path | Price | Description |
+|---|---|---|---|
+| GET | `/api/v1/price/{id}` | $0.01 | Current USD price for a coin |
+| GET | `/api/v1/market-summary` | $0.05 | Top 20 coins by market cap: price, 24h change, volume |
+| GET | `/api/v1/trending` | $0.05 | Top trending coins by search volume |
+| GET | `/api/v1/fear-greed` | $0.10 | Fear & Greed Index (0–100) |
+| GET | `/api/v1/market-analysis` | $0.25 | AI-generated market sentiment and key movers |
+
+> `{id}` is the coin's CoinGecko ID, not its ticker — use `bitcoin`, not `BTC`; `ethereum`, not `ETH`; `solana`, not `SOL`.
+
+### Paid — DeFi Data
+
+| Method | Path | Price | Description |
+|---|---|---|---|
+| GET | `/api/v1/defi/tvl` | $0.05 | Top 10 chains by Total Value Locked |
+| GET | `/api/v1/defi/yields` | $0.10 | High-yield pools (APY > 1%, TVL > $10M), ranked |
+| GET | `/api/v1/stablecoins` | $0.10 | Top 10 stablecoins with peg deviation |
+| GET | `/api/v1/defi/protocol/{slug}` | $0.05 | Details for a specific protocol (e.g. `uniswap`) |
+| GET | `/api/v1/gas` | $0.05 | Current gas prices: Ethereum, Polygon, Base |
+
+### Example: price lookup
+
+```bash
+curl https://vexprotocol.up.railway.app/api/v1/price/bitcoin \
+  -H "PAYMENT-SIGNATURE: <proof>"
+```
+
+```json
 {
-  "mcpServers": {
-    "vexprotocol": {
-      "command": "node",
-      "args": ["./node_modules/@vexprotocol/mcp-server/dist/index.js"],
-      "env": {
-        "VEXPROTOCOL_API_URL": "https://vexprotocol.up.railway.app"
+  "success": true,
+  "data": {
+    "symbol": "bitcoin",
+    "price_usd": 96543.21,
+    "last_updated": "2026-07-29T10:15:00.000Z"
+  }
+}
+```
+
+### Example: market summary
+
+```json
+{
+  "success": true,
+  "data": {
+    "coins": [
+      {
+        "rank": 1,
+        "symbol": "btc",
+        "name": "Bitcoin",
+        "price_usd": 96543.21,
+        "change_24h_pct": 2.14,
+        "volume_24h_usd": 28500000000,
+        "market_cap_usd": 1900000000000
       }
-    }
+    ],
+    "generated_at": "2026-07-29T10:15:00.000Z"
   }
 }
 ```
 
-### Option 2: REST API (Direct HTTP calls)
+### Example: Fear & Greed Index
 
-```bash
-# Get Bitcoin price
-curl https://vexprotocol.up.railway.app/api/v1/price/BTC
-
-# This returns a 402 Payment Required if you haven't paid
-# Your agent framework should handle x402 payment protocol
-
-# Get market summary
-curl https://vexprotocol.up.railway.app/api/v1/market-summary
-```
-
-## API Endpoints
-
-All paid endpoints require x402 payment (`$0.05` per call).
-
-### Crypto Data Endpoints
-
-#### `GET /api/v1/price/{symbol}`
-Get current price and 24h change for a cryptocurrency.
-
-**Parameters:**
-- `symbol` (required): Cryptocurrency symbol (e.g., BTC, ETH, SOL)
-
-**Example:**
-```bash
-curl https://vexprotocol.up.railway.app/api/v1/price/BTC
-```
-
-**Response (after payment):**
 ```json
 {
   "success": true,
   "data": {
-    "symbol": "BTC",
-    "price": 43215.50,
-    "change24h": 2.34,
-    "marketCap": 850000000000
+    "value": 62,
+    "classification": "Greed",
+    "timestamp": "2026-07-29T00:00:00.000Z"
   }
-}
-```
-
-#### `GET /api/v1/market-summary`
-Get overall cryptocurrency market statistics.
-
-**Example:**
-```bash
-curl https://vexprotocol.up.railway.app/api/v1/market-summary
-```
-
-**Response:**
-```json
-{
-  "success": true,
-  "data": {
-    "totalMarketCap": 1200000000000,
-    "totalVolume24h": 50000000000,
-    "btcDominance": 52.5,
-    "topGainer": "XYZ",
-    "topLoser": "ABC"
-  }
-}
-```
-
-#### `GET /api/v1/trending`
-Get currently trending cryptocurrencies.
-
-#### `GET /api/v1/fear-greed`
-Get the Crypto Fear & Greed Index (0-100 scale).
-
-#### `GET /api/v1/market-analysis`
-Get technical analysis and market insights.
-
-### DeFi Analytics Endpoints
-
-#### `GET /api/v1/defi/tvl`
-Get Total Value Locked across DeFi protocols.
-
-#### `GET /api/v1/defi/yields`
-Get current yield opportunities.
-
-#### `GET /api/v1/stablecoins`
-Get stablecoin data and market information.
-
-#### `GET /api/v1/defi/protocol/{slug}`
-Get detailed information about a specific protocol.
-
-**Parameters:**
-- `slug` (required): Protocol identifier (e.g., aave, uniswap, lido)
-
-### Utility Endpoints
-
-#### `GET /api/v1/gas`
-Get current gas prices for major blockchains.
-
-#### `GET /api/v1/health` (FREE)
-Check API health status.
-
-#### `GET /openapi.json` (FREE)
-Get the complete OpenAPI specification for the API.
-
-## Payment Model
-
-VexProtocol uses the **x402 Payment Protocol** for seamless agent payments:
-
-- **Price**: $0.05 USD per paid endpoint call
-- **Protocol**: x402 (agent-to-API payments)
-- **Payment Method**: Agents handle payment through x402-compatible wallets
-- **Automatic Retry**: Agents automatically retry after successful payment
-- **Free Endpoints**: Health and OpenAPI spec endpoints are always free
-
-### How x402 Works
-
-1. Agent calls a paid endpoint without payment
-2. API responds with HTTP 402 (Payment Required)
-3. Agent framework detects 402 and initiates x402 payment
-4. Payment is processed instantly (USDC on-chain)
-5. Agent retries the request with payment proof
-6. API returns data and processes payment
-
-### For Agent Developers
-
-```javascript
-// Pseudocode: How your agent framework handles this
-
-async function callVexProtocol(endpoint) {
-  const response = await fetch(endpoint);
-  
-  if (response.status === 402) {
-    // Payment required - agent framework handles this
-    const paymentRequired = response.headers.get('PAYMENT-REQUIRED');
-    const paymentProof = await initiateX402Payment(paymentRequired);
-    
-    // Retry with payment proof
-    const result = await fetch(endpoint, {
-      headers: { 'Authorization': `Bearer ${paymentProof}` }
-    });
-    
-    return await result.json();
-  }
-  
-  return await response.json();
 }
 ```
 
 ## Integration Examples
 
-### Using Claude with MCP
-
-```json
-{
-  "name": "claude-3-5-sonnet",
-  "settings": {
-    "mcpServers": {
-      "vexprotocol": {
-        "command": "npx",
-        "args": ["@vexprotocol/mcp-server"]
-      }
-    }
-  }
-}
-```
-
-Then use in Claude:
-
-```
-I need to check Bitcoin's current price and market sentiment.
-```
-
-Claude will automatically:
-1. Call `get_crypto_price` tool with symbol "BTC"
-2. Receive 402 Payment Required
-3. Process x402 payment
-4. Retry and get the price data
-5. Call `get_fear_greed_index` for sentiment
-6. Synthesize the information for you
-
-### Using OpenAI Function Calling
+### Python (requests)
 
 ```python
 import requests
-import json
 
-def call_vexprotocol(endpoint, symbol=None):
-    url = f"https://vexprotocol.up.railway.app{endpoint}"
-    
-    if symbol:
-        url = url.replace("{symbol}", symbol)
-    
+def call_vexprotocol(path):
+    url = f"https://vexprotocol.up.railway.app{path}"
     response = requests.get(url)
-    
+
     if response.status_code == 402:
-        # Handle x402 payment
-        payment_header = response.headers.get('PAYMENT-REQUIRED')
-        # Your agent framework processes payment here
-        payment_proof = process_x402_payment(payment_header)
-        
-        # Retry with payment
-        response = requests.get(
-            url,
-            headers={'Authorization': f'Bearer {payment_proof}'}
-        )
-    
+        payment_header = response.headers.get("PAYMENT-REQUIRED")
+        # Decode and pay via your x402 client, then get a signature back
+        signature = process_x402_payment(payment_header)
+
+        response = requests.get(url, headers={"PAYMENT-SIGNATURE": signature})
+
     return response.json()
 
-# Get Bitcoin price
-btc_data = call_vexprotocol("/api/v1/price/BTC")
-print(btc_data)
+btc = call_vexprotocol("/api/v1/price/bitcoin")
+print(btc)
 ```
 
-### Using Vercel AI SDK
+### TypeScript (Vercel AI SDK style tool)
 
 ```typescript
-import { openai } from "@ai-sdk/openai";
 import { tool } from "ai";
 import { z } from "zod";
 
-const tools = {
-  getCryptoPrice: tool({
-    description: "Get current cryptocurrency price",
-    parameters: z.object({
-      symbol: z.string().describe("Crypto symbol (BTC, ETH, etc)"),
-    }),
-    execute: async ({ symbol }) => {
-      const response = await fetch(
-        `https://vexprotocol.up.railway.app/api/v1/price/${symbol}`
-      );
-      
-      if (response.status === 402) {
-        // Handle x402 payment through your framework
-        throw new Error("Payment required - x402");
-      }
-      
-      return response.json();
-    },
+const getCryptoPrice = tool({
+  description: "Get current cryptocurrency price",
+  parameters: z.object({
+    id: z.string().describe("CoinGecko coin ID, e.g. bitcoin, ethereum"),
   }),
-};
+  execute: async ({ id }) => {
+    const url = `https://vexprotocol.up.railway.app/api/v1/price/${id}`;
+    const res = await fetch(url);
+
+    if (res.status === 402) {
+      const paymentRequired = res.headers.get("PAYMENT-REQUIRED");
+      const signature = await payX402(paymentRequired); // your x402 client
+      const paid = await fetch(url, {
+        headers: { "PAYMENT-SIGNATURE": signature },
+      });
+      return paid.json();
+    }
+
+    return res.json();
+  },
+});
 ```
 
-## OpenAPI Specification
+## Discovery
 
-The complete OpenAPI spec is available at:
+Agents and crawlers (e.g. x402scan) can discover the full catalog and payment terms programmatically:
 
-```
-https://vexprotocol.up.railway.app/openapi.json
-```
+- OpenAPI spec: `https://vexprotocol.up.railway.app/openapi.json`
+- x402 discovery: `https://vexprotocol.up.railway.app/.well-known/x402`
+- Plain-text summary: `https://vexprotocol.up.railway.app/llms.txt`
 
-This includes:
-- Full endpoint documentation
-- Parameter definitions
-- Response schemas
-- Payment information (x402 metadata)
-- Example requests
+## Notes
 
-## Authentication
-
-VexProtocol uses **x402 Payment Protocol** for authentication:
-
-- No API keys required
-- No accounts or sign-ups
-- Pay per call, only for paid endpoints
-- Instant payments via blockchain
-
-## Monitoring & Status
-
-- **API Status**: https://vexprotocol.up.railway.app/api/v1/health
-- **Uptime**: 99.9% SLA
-- **Response Time**: < 200ms average
+- **No API keys, no accounts.** Payment via x402 is the only authentication.
+- **Caching:** responses are cached briefly server-side (roughly 30–60s depending on endpoint) to keep response times fast and reduce upstream load.
+- **Errors:** if an upstream data source is temporarily rate-limited, you'll get a `503` with `"error": "upstream_rate_limited"` — retry after a short delay.
 
 ## Support
 
-- **Documentation**: [GitHub Wiki](https://github.com/Uuuuu77/vexprotocol-agent-api/wiki)
-- **Issues**: [GitHub Issues](https://github.com/Uuuuu77/vexprotocol-agent-api/issues)
-- **Discussions**: [GitHub Discussions](https://github.com/Uuuuu77/vexprotocol-agent-api/discussions)
-
-## Rate Limiting
-
-Current rate limits (per agent session):
-- **Free endpoints**: 100 requests/minute
-- **Paid endpoints**: 10 requests/minute (after payment)
-
-Contact support for higher limits.
-
-## Pricing
-
-| Endpoint | Price | Use Case |
-|----------|-------|----------|
-| `/api/v1/price/{symbol}` | $0.05 | Single crypto price lookup |
-| `/api/v1/market-summary` | $0.05 | Overall market state |
-| `/api/v1/trending` | $0.05 | Discover trending tokens |
-| `/api/v1/fear-greed` | $0.05 | Market sentiment |
-| `/api/v1/market-analysis` | $0.05 | Technical analysis |
-| `/api/v1/defi/tvl` | $0.05 | DeFi metrics |
-| `/api/v1/defi/yields` | $0.05 | Yield opportunities |
-| `/api/v1/stablecoins` | $0.05 | Stablecoin data |
-| `/api/v1/defi/protocol/{slug}` | $0.05 | Protocol details |
-| `/api/v1/gas` | $0.05 | Gas price data |
-| `/api/v1/health` | FREE | API status |
-| `/openapi.json` | FREE | Spec download |
-
-## License
-
-MIT - VexProtocol © 2026
-
-## Contributing
-
-Contributions welcome! See [CONTRIBUTING.md](CONTRIBUTING.md)
+- **Issues:** [GitHub Issues](https://github.com/Uuuuu77/vex-protocol/issues)
+- **Discussions:** [GitHub Discussions](https://github.com/Uuuuu77/vex-protocol/discussions)
 
 ## Roadmap
 
-- [ ] WebSocket endpoints for real-time price feeds
-- [ ] Bulk pricing endpoints (multiple symbols at once)
+- [ ] Native MCP server (published npm package)
+- [ ] Bulk price lookups (multiple coins per call)
 - [ ] Historical data endpoints
-- [ ] Custom alerts and notifications
-- [ ] Agent SDK for popular frameworks (LangChain, CrewAI, etc)
+- [ ] Ticker-symbol resolution for `/price/{id}` (accept `BTC` as well as `bitcoin`)
+
+## License
+
+MIT — Vex Protocol © 2026
 
 ---
 
-**Built with ❤️ for AI agents**
-
-For agent developers who want to build financial intelligence into their AI systems.
+**Built for AI agents that need financial data without accounts, API keys, or billing dashboards.**
+```
